@@ -21,6 +21,8 @@ scripts/build-app.sh install      # builds, signs and copies Deck to /Applicatio
 open -a Deck
 ```
 
+If your account isn't an administrator, it goes in `~/Applications` instead.
+
 Then touch the bottom edge of the screen. If Apple's Dock hides itself too, both
 appear there. To start Deck with your Mac, turn on Settings → Behaviour → Start at
 login.

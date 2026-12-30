@@ -49,10 +49,11 @@ echo "Built $APP (signed with: $IDENTITY)"
 
 if (( INSTALL )); then
   DEST=/Applications/Deck.app
-  [[ -w /Applications ]] || DEST="$HOME/Applications/Deck.app"
-  mkdir -p "$(dirname "$DEST")"
+  # Without admin rights: update a copy you own, or use your own Applications folder.
+  [[ -w /Applications || -w "$DEST" ]] || DEST="$HOME/Applications/Deck.app"
+  mkdir -p "$DEST"
   if pgrep -f "$DEST/Contents/MacOS/Deck" >/dev/null; then pkill -f "$DEST/Contents/MacOS/Deck" || true; sleep 1; fi
-  rm -rf "$DEST"
+  rm -rf "$DEST/Contents"
   ditto "$APP" "$DEST"
   "$LSREGISTER" -u "$PWD/$APP" 2>/dev/null || true
   "$LSREGISTER" -f "$DEST"
