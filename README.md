@@ -12,8 +12,12 @@ dependencies, never uses the network, and works without any permissions.
 
 ## Install
 
-Needs macOS 15 or later, and Xcode 26 or later to build. Liquid Glass needs
-macOS 26; older versions get a blur.
+There's no ready-made download yet, so you build it on your Mac. It takes a minute or two once you have Xcode.
+
+You need macOS 15 or later and [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later (free, a large download; open it
+once so it finishes setting up). Liquid Glass needs macOS 26; older versions get a blur.
+
+Paste this into the Terminal app:
 
 ```sh
 git clone https://github.com/ad4mou/deck.git && cd deck
@@ -21,13 +25,16 @@ scripts/build-app.sh install      # builds, signs and copies Deck to /Applicatio
 open -a Deck
 ```
 
-If your account isn't an administrator, it goes in `~/Applications` instead.
+If it says something about `xcodebuild` or missing macros, run
+`sudo xcode-select -s /Applications/Xcode.app` and try again.
+
+If your account isn't an administrator, Deck goes in `~/Applications` instead.
 
 Then touch the bottom edge of the screen. If Apple's Dock hides itself too, both
 appear there. To start Deck with your Mac, turn on Settings → Behaviour → Start at
 login.
 
-**Update**: `git pull`, then run the last two commands again. Your settings are kept.
+**Update**: `git pull`, then run the `install` and `open` commands again. Your settings are kept.
 
 **Uninstall**: choose Quit Deck in Settings → Behaviour, then delete
 `/Applications/Deck.app` and `~/Library/Application Support/Deck`.
