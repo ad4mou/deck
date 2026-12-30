@@ -61,9 +61,20 @@ final class DebugHarness {
             Timer.scheduledTimer(withTimeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { dock.contextMenuRequested() } }
         case "choose": // pick from the open menu by title
             let title = command.dropFirst(7)
-            guard let menu = dock.menu, let i = menu.items.firstIndex(where: { $0.title.hasPrefix(title) }) else { return }
-            menu.cancelTrackingWithoutAnimation()
+            // "Options/All Desktops" picks from a submenu.
+            var menu = dock.menu
+            let path = title.split(separator: "/")
+            for name in path.dropLast() { menu = menu?.items.first { $0.title == name }?.submenu }
+            guard let menu, let last = path.last, let i = menu.items.firstIndex(where: { $0.title.hasPrefix(last) }) else { return }
+            dock.menu?.cancelTrackingWithoutAnimation()
             menu.performActionForItem(at: i)
+        case "badge": // bundleID text
+            if let entry = model.shown.first(where: { $0.id == "app:" + arg }) { model.fakeBadge(words[2], on: entry) }
+        case "openfile": // bundleID path: a file dropped on an app
+            guard isShown(arg) else { return }
+            move(to: center(arg))
+            let files = [URL(filePath: words[2])]
+            if dock.filesDragged(files) != [] { _ = dock.filesDropped(files) } else { dock.filesDragLeft() }
         case "closemenu": dock.menu?.cancelTrackingWithoutAnimation()
         case "toggle": dock.toggleStowed()
         case "settings": if let tab = SettingsView.Tab(rawValue: arg) { app.settingsWindow.state.tab = tab }; app.settingsWindow.show()
@@ -99,6 +110,13 @@ final class DebugHarness {
         app.dock.send(event)
     }
 
+    private func titles(_ menu: NSMenu) -> [String] {
+        menu.items.flatMap { item in
+            let mark = item.state == .on ? "✓ " : item.state == .mixed ? "◆ " : ""
+            return [mark + item.title + (item.isAlternate ? " (⌥)" : "")] + (item.submenu.map(titles) ?? []).map { "  " + $0 }
+        }
+    }
+
     private func writeState() {
         let dock = app.dock, model = app.model, a = dock.area
         let state: [String: Any] = [
@@ -108,7 +126,7 @@ final class DebugHarness {
             "front": model.frontID ?? "", "hovered": model.hoveredID ?? "", "covered": dock.state.isCovered,
             "stowed": dock.state.isStowed, "hovering": dock.state.isHovering, "busy": dock.state.isBusy,
             "deckActive": NSApp.isActive, "keyWindow": NSApp.keyWindow?.title ?? "none",
-            "menu": dock.menu?.items.map(\.title) ?? [],
+            "menu": dock.menu.map(titles) ?? [], "badges": model.badges, "accessibility": Accessibility.isAllowed,
             "shortcutRefused": app.settingsWindow.state.shortcutRefused,
         ]
         let data = try! JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

@@ -73,6 +73,9 @@ private struct IconView: View {
             .resizable()
             .interpolation(.high)
             .frame(width: size, height: size)
+            .overlay(alignment: .topTrailing) {
+                if let path = entry.url?.path, let badge = model.badges[path] { BadgeView(text: badge, icon: size) }
+            }
             .brightness(pressed ? -0.18 : 0)
             .scaleEffect(pressed ? 0.93 : hovered ? 1.07 : 1, anchor: .bottom)
             .offset(y: hovered && !pressed && !reduceMotion ? -3 : 0)
@@ -87,9 +90,28 @@ private struct IconView: View {
             .opacity(model.drag?.entry.id == entry.id ? 0 : 1)
             .accessibilityElement()
             .accessibilityLabel(entry.name)
-            .accessibilityValue(entry.isRunning ? "Running" : "")
+            .accessibilityValue([entry.isRunning ? "Running" : nil, entry.url.flatMap { model.badges[$0.path] }].compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { model.activate(entry) }
+    }
+}
+
+private struct BadgeView: View {
+    let text: String
+    let icon: CGFloat
+
+    var body: some View {
+        let height = max(12, icon * 0.34)
+        Text(text)
+            .font(.system(size: height * 0.68, weight: .semibold))
+            .monospacedDigit()
+            .lineLimit(1)
+            .foregroundStyle(.white)
+            .padding(.horizontal, height * 0.28)
+            .frame(minWidth: height, minHeight: height, maxHeight: height)
+            .background(Capsule().fill(Color(red: 0.93, green: 0.2, blue: 0.18)))
+            .fixedSize()
+            .offset(x: height * 0.3, y: -height * 0.25)
     }
 }
 

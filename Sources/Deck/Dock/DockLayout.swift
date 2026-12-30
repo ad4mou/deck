@@ -73,6 +73,11 @@ struct DockLayout: Equatable, Sendable {
         return (0..<count).min { abs(self.x($0) + icon / 2 - x) < abs(self.x($1) + icon / 2 - x) }
     }
 
+    /// The two ends, and the line between the groups.
+    func isOnBackground(_ x: CGFloat) -> Bool {
+        x < sidePadding || x > width - sidePadding || (hasSeparator && abs(x - separatorX) <= separatorWidth / 2)
+    }
+
     /// Where a dragged icon would land among the pinned ones (0…pinned).
     func dropIndex(at x: CGFloat) -> Int {
         min(max(0, Int(((x - sidePadding + spacing / 2) / slot).rounded(.down))), pinned)

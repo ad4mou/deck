@@ -13,6 +13,7 @@ final class RunningApps {
     private(set) var apps: [App] = []
     private(set) var frontID: String?
     var onChange: (() -> Void)?
+    var onLaunch: ((NSRunningApplication) -> Void)?
     private var listObservation: NSKeyValueObservation?
     private var tokens: [NSObjectProtocol] = []
 
@@ -23,8 +24,13 @@ final class RunningApps {
         }
         for name in [NSWorkspace.didActivateApplicationNotification, NSWorkspace.didLaunchApplicationNotification,
                      NSWorkspace.didTerminateApplicationNotification] {
-            tokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+            tokens.append(NSWorkspace.shared.notificationCenter.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let launched = name == NSWorkspace.didLaunchApplicationNotification
+                    ? note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication : nil
+                MainActor.assumeIsolated {
+                    self?.refresh()
+                    if let launched { self?.onLaunch?(launched) }
+                }
             })
         }
         refresh()
@@ -75,6 +81,22 @@ enum Launcher {
             if let error { NSLog("Deck: could not open \(url.lastPathComponent): \(error.localizedDescription)") }
             Task { @MainActor in completion(opened) }
         }
+    }
+
+    static func open(_ files: [URL], with app: URL) {
+        NSWorkspace.shared.open(files, withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
+    }
+
+    static func hideOthers(besides bundleID: String) {
+        for app in NSWorkspace.shared.runningApplications
+        where app.activationPolicy == .regular && app.bundleIdentifier != bundleID { app.hide() }
+    }
+
+    /// Spreads out the front app's windows, minimised ones included.
+    static func showAllWindows() {
+        typealias Send = @convention(c) (CFString, Int) -> Void
+        guard let send = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CoreDockSendNotification") else { return }
+        unsafeBitCast(send, to: Send.self)("com.apple.expose.front.awake" as CFString, 0)
     }
 
     static func openTrash() { NSWorkspace.shared.open(Trash.url) }

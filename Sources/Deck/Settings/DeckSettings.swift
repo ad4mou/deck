@@ -20,9 +20,13 @@ struct DeckSettings: Codable, Equatable, Sendable {
         didSet { keepTrashLast() }
     }
     /// Bundle IDs that never appear, even while open.
-    var neverShow = ["com.apple.mail"]
+    var neverShow: [String] = []
     /// Apps in neither list appear on the right while they're open.
     var showOpenApps = true
+    /// Bundle ID → desktop, for apps set from Deck's menu.
+    var desktops: [String: DesktopChoice] = [:]
+    /// Unread counts on icons. Needs the Accessibility permission.
+    var showBadges = true
     var iconSize = 54.0
     var spacing = 14.0
     var visibility = Visibility.edge
@@ -43,6 +47,8 @@ struct DeckSettings: Codable, Equatable, Sendable {
         items = c.value(.items, items)
         neverShow = c.value(.neverShow, neverShow)
         showOpenApps = c.value(.showOpenApps, showOpenApps)
+        desktops = c.value(.desktops, desktops)
+        showBadges = c.value(.showBadges, showBadges)
         iconSize = c.value(.iconSize, iconSize).clamped(to: Self.iconSizes)
         spacing = c.value(.spacing, spacing).clamped(to: Self.spacings)
         visibility = c.value(.visibility, visibility)

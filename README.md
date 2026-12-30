@@ -7,8 +7,8 @@ edge of the screen and it's there; move away and it's gone, with no delay.
 
 <p align="center"><img src="design/deck.png" width="720" alt="Deck with a few apps, one open app after the line, and the Trash"></p>
 
-Deck runs next to Apple's Dock and never changes its settings. It needs no
-permissions, has no dependencies and never uses the network.
+Deck runs next to Apple's Dock and never changes its settings. It has no
+dependencies, never uses the network, and works without any permissions.
 
 ## Install
 
@@ -22,7 +22,13 @@ open -a Deck
 ```
 
 Then touch the bottom edge of the screen. If Apple's Dock hides itself too, both
-appear there.
+appear there. To start Deck with your Mac, turn on Settings → Behaviour → Start at
+login.
+
+**Update**: `git pull`, then run the last two commands again. Your settings are kept.
+
+**Uninstall**: choose Quit Deck in Settings → Behaviour, then delete
+`/Applications/Deck.app` and `~/Library/Application Support/Deck`.
 
 ## Use
 
@@ -33,10 +39,17 @@ appear there.
 - **Always show** and **Never show** are two lists you control. Apps in neither
   appear on the right while they're open.
 - **Resize** by dragging a top corner.
-- **Right-click** for Always Show, Never Show, Hide, Show in Finder and Quit.
+- **Right-click** an app for its windows (◆ marks minimised ones), Show All Windows,
+  Hide and Quit. Options ▸ Assign To keeps it on one desktop or all of them.
+  Hold ⌥ for Hide Others and Force Quit.
+- **⌘-click** shows an app in Finder, **⌥-click** hides the app you came from, and
+  **⌥⌘-click** hides all the others.
+- **Drop files** on an app to open them with it, or on the Trash.
 - **⌃⌥D** hides Deck completely until you press it again (change it in Settings).
 - **Settings**: right-click the dock, or open Deck again from Spotlight. Choose
   when the dock shows, its size, the glass and the colours.
+- **Quit Deck** is at the bottom of Settings → Behaviour, or right-click either end
+  of the dock.
 
 ## Settings file
 
@@ -53,12 +66,18 @@ Types this version doesn't know are kept in the file and not shown.
 
 ## Permissions
 
-None.
+None needed. **Accessibility** is optional: it lists an app's windows, reopens
+minimised ones and shows unread badges (read from Apple's Dock). Turn it on in
+Settings → Behaviour. Deck uses it for nothing else.
 
 - The edge is watched by an invisible 3-point strip, not by tracking the mouse.
 - "Unless a window covers it" reads window positions, which needs no permission.
   macOS doesn't announce window moves without Accessibility access, so this mode
-  checks once a second. The other modes have no timers.
+  checks once a second. Badges are read every few seconds while the dock is on
+  screen. Hidden, the default mode has no timers.
+- Assigning apps to desktops, windows on other desktops and Show All Windows use
+  private macOS functions, as there are no public ones. A macOS update could
+  break them. Deck keeps its assignments in its own settings.
 
 ## Development
 
@@ -68,6 +87,7 @@ swift test
 ```
 
 The build script signs with your *Apple Development* certificate if you have one.
+Without one it still works, but macOS asks for Accessibility again after each build.
 To use your own bundle ID, put `BUNDLE_ID=com.yourname.deck` in
 `scripts/local.env` (not in git).
 
@@ -78,6 +98,8 @@ To use your own bundle ID, put `BUNDLE_ID=com.yourname.deck` in
 | `Dock/DockLayout.swift` | Positions, shared by drawing and clicks |
 | `App/DockController.swift` | Windows, visibility, mouse |
 | `Dock/RunningApps.swift` | App events and opening apps |
+| `System/Desktops.swift` | Assigning apps to desktops |
+| `System/AppWindows.swift` | Other apps' windows, and badges |
 | `Debug/DebugHarness.swift` | Drives debug builds from `scripts/debug.swift` |
 
 ## License

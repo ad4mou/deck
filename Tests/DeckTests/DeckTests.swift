@@ -14,7 +14,7 @@ private func decode(_ json: String) throws -> DeckSettings {
         #expect(s.visibility == .edge)
         #expect(s.spacing == DeckSettings().spacing)
         #expect(s.theme.tint == 1)
-        #expect(s.neverShow == ["com.apple.mail"])
+        #expect(s.neverShow.isEmpty)
     }
 
     @Test func roundTrip() throws {
@@ -61,6 +61,14 @@ private func decode(_ json: String) throws -> DeckSettings {
         #expect(s.items.map(\.id) == ["app:c", "app:a", "app:d", "app:b", "trash"])
     }
 
+    @Test func desktopsAreReadable() throws {
+        var s = try decode(#"{ "desktops": { "a": "all", "b": "none", "c": "1234-ABCD" }, "iconSize": 40 }"#)
+        #expect(s.desktops == ["a": .all, "b": .none, "c": .one("1234-ABCD")])
+        #expect(try JSONDecoder().decode(DeckSettings.self, from: JSONEncoder().encode(s)) == s)
+        s = try decode(#"{ "desktops": 3, "iconSize": 40 }"#)
+        #expect(s.desktops.isEmpty && s.iconSize == 40)
+    }
+
     @Test func trashStaysLast() throws {
         var s = try decode(#"{ "items": [{ "type": "trash" }, { "type": "app", "bundleID": "a" }] }"#)
         #expect(s.items == [.app("a"), .trash])
@@ -102,6 +110,13 @@ private func decode(_ json: String) throws -> DeckSettings {
         #expect(layout.dropIndex(at: -50) == 0)
         #expect(layout.dropIndex(at: layout.x(1) + 17) == 1)
         #expect(layout.dropIndex(at: 9999) == 3)
+    }
+
+    @Test func backgroundIsClearOfIcons() {
+        #expect(layout.isOnBackground(2) && layout.isOnBackground(layout.width - 2) && layout.isOnBackground(layout.separatorX))
+        for i in 0..<layout.count {
+            #expect(!layout.isOnBackground(layout.x(i)) && !layout.isOnBackground(layout.x(i) + 34))
+        }
     }
 
     @Test func trashComesAfterOpenApps() {

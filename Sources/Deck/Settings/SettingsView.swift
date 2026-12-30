@@ -226,6 +226,7 @@ private struct BehaviourTab: View {
     let pauseHotKey: (Bool) -> Void
     @State private var startsAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginProblem: String?
+    @State private var isAllowed = Accessibility.isAllowed
 
     var body: some View {
         Form {
@@ -252,11 +253,31 @@ private struct BehaviourTab: View {
             } header: { Text("Focus") } footer: {
                 Text("Deck stays away completely, even at the screen edge, until you press the shortcut again.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Section {
+                if isAllowed {
+                    Toggle("Show unread badges", isOn: $model.settings.showBadges)
+                } else {
+                    LabeledContent("Windows and unread badges") { Button("Allow…") { Accessibility.request() } }
+                }
+            } header: { Text("Accessibility") } footer: {
+                Text(isAllowed ? "Right-click an app to see its windows and open minimised ones."
+                     : "With Accessibility access, right-clicking an app lists its windows, minimised ones too, and icons show unread counts. Deck uses it for nothing else, and works without it.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .task {
+                while !Task.isCancelled { // only while this tab is open
+                    isAllowed = Accessibility.isAllowed
+                    try? await Task.sleep(for: .seconds(1))
+                }
             }
             Section {
                 Toggle("Start at login", isOn: Binding(get: { startsAtLogin }, set: setLogin))
                 if let loginProblem { Text(loginProblem).font(.caption).foregroundStyle(.orange) }
             }
+            Section { Button("Quit Deck") { NSApp.terminate(nil) } }
         }
         .formStyle(.grouped)
     }

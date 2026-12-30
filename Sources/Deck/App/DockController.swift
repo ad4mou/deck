@@ -21,6 +21,8 @@ final class DockController: DockEventHandler {
     private var coverTimer: Timer?
     private var coverMonitor: Any?
     private var observers: [NSObjectProtocol] = []
+    private var badgeTask: Task<Void, Never>?
+    private var openable: (urls: [URL], app: URL, answer: Bool)?
     private var peekTask: Task<Void, Never>?
     private var shrinkTask: Task<Void, Never>?
     private var press: (entry: DockEntry, at: NSPoint)?
@@ -117,6 +119,7 @@ final class DockController: DockEventHandler {
         let needsStrip = !state.isStowed && state.mode != .always
         if needsStrip != strip.isVisible { needsStrip ? strip.orderFrontRegardless() : strip.orderOut(nil) }
         watchMouse(show && state.isHovering)
+        updateBadgeWatch()
     }
 
     private func reveal() {
@@ -135,6 +138,24 @@ final class DockController: DockEventHandler {
         model.pointerX = nil
         model.hotCorner = nil
         model.isRevealed = false
+    }
+
+    /// macOS doesn't announce badges. Look when the dock appears and every few
+    /// seconds while it's on screen; never while it's hidden.
+    private func updateBadgeWatch() {
+        let on = panel.isVisible && model.settings.showBadges && Accessibility.isAllowed
+        if on, badgeTask == nil {
+            badgeTask = Task { [weak self] in
+                while !Task.isCancelled {
+                    await self?.model.refreshBadges()
+                    try? await Task.sleep(for: .seconds(4), tolerance: .seconds(1))
+                }
+            }
+        } else if !on, badgeTask != nil {
+            badgeTask?.cancel()
+            badgeTask = nil
+            if !model.settings.showBadges { Task { await model.refreshBadges() } }
+        }
     }
 
     private func refreshTrashIfVisible() { if panel.isVisible { model.refreshTrash() } }
@@ -345,7 +366,7 @@ final class DockController: DockEventHandler {
         if let drag = model.drag {
             finishDrag { self.model.commit(drag) }
         } else if let press, entry(at: mouse())?.id == press.entry.id {
-            model.activate(press.entry)
+            model.click(press.entry, modifiers: NSEvent.modifierFlags)
         }
     }
 
@@ -362,7 +383,8 @@ final class DockController: DockEventHandler {
 
     // MARK: Files from Finder
 
-    /// Apps get pinned where they're dropped; other files can go in the Trash.
+    /// Apps get pinned where they're dropped; other files open in the app they're
+    /// dropped on, or go in the Trash.
     func filesDragged(_ urls: [URL]) -> NSDragOperation {
         guard !state.isStowed else { return [] }
         if !state.isHovering { state.isHovering = true; apply() }
@@ -373,7 +395,18 @@ final class DockController: DockEventHandler {
         }
         let target = entry(at: mouse())
         hover(target)
-        return target?.item == .trash && !urls.isEmpty && !urls.contains { $0.pathExtension == "app" } ? .delete : []
+        guard !urls.isEmpty, !urls.contains(where: { $0.pathExtension == "app" }), let target else { return [] }
+        if target.item == .trash { return .delete }
+        return target.url.map { canOpen(urls, with: $0) } == true ? .generic : []
+    }
+
+    private func canOpen(_ urls: [URL], with app: URL) -> Bool {
+        if let openable, openable.urls == urls, openable.app == app { return openable.answer }
+        let answer = urls.allSatisfy { url in
+            NSWorkspace.shared.urlsForApplications(toOpen: url).contains { $0.standardizedFileURL.path == app.standardizedFileURL.path }
+        }
+        openable = (urls, app, answer) // asked again for every mouse move
+        return answer
     }
 
     func filesDragLeft() { finishDrag {} }
@@ -384,7 +417,13 @@ final class DockController: DockEventHandler {
             finishDrag { self.model.commit(drag) }
             return true
         }
-        guard entry(at: mouse())?.item == .trash else { return false }
+        guard let target = entry(at: mouse()) else { return false }
+        if let app = target.url {
+            guard canOpen(urls, with: app) else { return false }
+            Launcher.open(urls, with: app)
+            finishDrag {}
+            return true
+        }
         NSWorkspace.shared.recycle(urls) { [weak self] _, _ in
             Task { @MainActor in self?.model.refreshTrash() }
         }
@@ -395,7 +434,9 @@ final class DockController: DockEventHandler {
 
     func contextMenuRequested() {
         let p = mouse()
-        let entry = entry(at: p)
+        // Clicks in the gaps go to the nearest icon, but the ends and the line
+        // between the groups are Deck's own: that's where Quit Deck is.
+        let entry = model.layout.isOnBackground(p.x - area.minX) ? nil : entry(at: p)
         let menu = DockMenu.make(for: entry, model: model, controller: self)
         state.isBusy = true
         label.orderOut(nil)
@@ -404,7 +445,7 @@ final class DockController: DockEventHandler {
         // Opens just above the dock, over the icon. Returns when the menu closes.
         var x = p.x
         if let entry, let i = model.shown.firstIndex(where: { $0.id == entry.id }) { x = area.minX + model.layout.x(i) }
-        menu.popUp(positioning: nil, at: NSPoint(x: x, y: area.maxY + menu.size.height + 6), in: nil)
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: area.maxY + menu.visibleHeight + 6), in: nil)
         self.menu = nil
         state.isBusy = false
         endHoverIfOutside()

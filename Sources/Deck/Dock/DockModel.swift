@@ -29,6 +29,8 @@ final class DockModel {
     private(set) var trash: DockEntry?
     private(set) var frontID: String?
     private(set) var launching: Set<String> = []
+    /// App path → unread count.
+    private(set) var badges: [String: String] = [:]
 
     var hoveredID: String?
     var pressedID: String?
@@ -70,8 +72,13 @@ final class DockModel {
 
     func start() {
         apps.onChange = { [weak self] in self?.rebuild() }
+        apps.onLaunch = { [weak self] in self?.applyDesktop(to: $0) }
         apps.start()
         rebuild()
+        // Apps that opened at login just before Deck did.
+        for app in NSWorkspace.shared.runningApplications where (app.launchDate?.timeIntervalSinceNow ?? -.infinity) > -120 {
+            applyDesktop(to: app)
+        }
     }
 
     // MARK: Contents
@@ -186,7 +193,86 @@ final class DockModel {
                          icon: NSWorkspace.shared.icon(forFile: url.path), isRunning: apps.isRunning(id), url: url)
     }
 
+    func refreshBadges() async {
+        let new = settings.showBadges ? await Badges.read() : [:]
+        if new != badges { badges = new }
+    }
+
+    #if DEBUG
+    func fakeBadge(_ text: String, on entry: DockEntry) { if let path = entry.url?.path { badges[path] = text } }
+    #endif
+
+    // MARK: Desktops
+
+    func desktop(for bundleID: String) -> DesktopChoice {
+        settings.desktops[bundleID] ?? Desktops.applesChoice(for: bundleID)
+    }
+
+    func setDesktop(_ choice: DesktopChoice, for bundleID: String) {
+        let wasEverywhere = desktop(for: bundleID) == .all
+        // Nothing to remember if Apple's Dock says the same.
+        settings.desktops[bundleID] = choice == Desktops.applesChoice(for: bundleID) ? nil : choice
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: bundleID) {
+            if choice == .none { Desktops.release(app.processIdentifier, wasEverywhere: wasEverywhere) }
+            else { Desktops.assign(app.processIdentifier, to: choice) }
+        }
+    }
+
+    /// macOS forgets the assignment when an app quits.
+    private func applyDesktop(to app: NSRunningApplication) {
+        guard let id = app.bundleIdentifier, let choice = settings.desktops[id] else { return }
+        // Apple's Dock also sets every app as it launches, sometimes a moment
+        // later. Have the last word.
+        Task {
+            for delay in [0, 250, 750, 2000] {
+                try? await Task.sleep(for: .milliseconds(delay))
+                guard !app.isTerminated, settings.desktops[id] == choice else { return }
+                Desktops.assign(app.processIdentifier, to: choice)
+            }
+        }
+    }
+
     // MARK: Actions
+
+    /// A click with ⌘ and ⌥ does what it does in Apple's Dock.
+    func click(_ entry: DockEntry, modifiers: NSEvent.ModifierFlags) {
+        guard case .app(let app) = entry.item, let url = entry.url else { return activate(entry) }
+        switch (modifiers.contains(.command), modifiers.contains(.option)) {
+        case (true, false): NSWorkspace.shared.activateFileViewerSelecting([url])
+        case (true, true): activate(entry); Launcher.hideOthers(besides: app.bundleID)
+        case (false, true):
+            let front = NSWorkspace.shared.frontmostApplication
+            activate(entry)
+            if front?.bundleIdentifier != app.bundleID { front?.hide() }
+        case (false, false): activate(entry)
+        }
+    }
+
+    /// Opens one window, minimised or not.
+    func open(_ window: AppWindow, of entry: DockEntry) {
+        guard case .app(let app) = entry.item, let url = entry.url else { return }
+        AppWindows.raise(window)
+        // Again once the app is in front, which can bring another window forward.
+        Launcher.open(app: url, running: apps.instance(of: app.bundleID)) { opened in if opened { AppWindows.raise(window) } }
+    }
+
+    func showAllWindows(of entry: DockEntry) {
+        guard case .app(let app) = entry.item, let url = entry.url else { return }
+        Launcher.open(app: url, running: apps.instance(of: app.bundleID)) { opened in
+            guard opened else { return }
+            Task { try? await Task.sleep(for: .milliseconds(200)); Launcher.showAllWindows() }
+        }
+    }
+
+    /// A click on an app whose windows are all minimised brings one back.
+    private func restoreIfAllMinimized(_ pid: pid_t) {
+        guard Accessibility.isAllowed else { return }
+        Task {
+            try? await Task.sleep(for: .milliseconds(300)) // most apps do it themselves
+            let windows = AppWindows.list(of: pid)
+            if let first = windows.first, windows.allSatisfy(\.isMinimized) { AppWindows.raise(first) }
+        }
+    }
 
     func activate(_ entry: DockEntry) {
         switch entry.item {
@@ -197,7 +283,9 @@ final class DockModel {
                 // Never blink forever for an app that fails to start.
                 Task { try? await Task.sleep(for: .seconds(10)); launching.remove(entry.id) }
             }
-            Launcher.open(app: url, running: apps.instance(of: app.bundleID)) { [weak self] opened in
+            let running = apps.instance(of: app.bundleID)
+            Launcher.open(app: url, running: running) { [weak self] opened in
+                if opened, let running { self?.restoreIfAllMinimized(running.processIdentifier) }
                 if !opened { self?.launching.remove(entry.id); NSSound.beep() }
             }
         case .trash: Launcher.openTrash()
