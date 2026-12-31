@@ -76,6 +76,16 @@ final class DebugHarness {
             let files = [URL(filePath: words[2])]
             if dock.filesDragged(files) != [] { _ = dock.filesDropped(files) } else { dock.filesDragLeft() }
         case "closemenu": dock.menu?.cancelTrackingWithoutAnimation()
+        case "welcome": // close | x y (a click, from the window's top left)
+            guard let window = app.welcome.window else { return }
+            let xy = command.split(separator: " ").compactMap { Double($0) }
+            guard xy.count == 2 else { window.performClose(nil); break }
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                NSEvent.mouseEvent(with: type, location: NSPoint(x: xy[0], y: window.frame.height - xy[1]), modifierFlags: [],
+                                   timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                   context: nil, eventNumber: 0, clickCount: 1, pressure: 1).map(window.sendEvent)
+            }
+        case "quit": Timer.scheduledTimer(withTimeInterval: 0, repeats: false) { _ in MainActor.assumeIsolated { NSApp.terminate(nil) } }
         case "toggle": dock.toggleStowed()
         case "settings": if let tab = SettingsView.Tab(rawValue: arg) { app.settingsWindow.state.tab = tab }; app.settingsWindow.show()
         case "peeksettings": // behind everything, without taking focus
@@ -127,6 +137,7 @@ final class DebugHarness {
             "stowed": dock.state.isStowed, "hovering": dock.state.isHovering, "busy": dock.state.isBusy,
             "deckActive": NSApp.isActive, "keyWindow": NSApp.keyWindow?.title ?? "none",
             "menu": dock.menu.map(titles) ?? [], "badges": model.badges, "accessibility": Accessibility.isAllowed,
+            "welcome": app.welcome.window?.isVisible ?? false, "dockSwitch": model.settings.hidesAppleDock,
             "shortcutRefused": app.settingsWindow.state.shortcutRefused,
         ]
         let data = try! JSONSerialization.data(withJSONObject: state, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])

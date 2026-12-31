@@ -30,6 +30,8 @@ struct DeckSettings: Codable, Equatable, Sendable {
     var iconSize = 54.0
     var spacing = 14.0
     var visibility = Visibility.edge
+    /// Hides Apple's Dock while Deck is open.
+    var hidesAppleDock = false
     /// Hides Deck completely, until pressed again.
     var hideShortcut = Shortcut(combo: KeyCombo("d", option: true, control: true))
     /// Hidden with the shortcut. Saved, so it stays hidden after a restart.
@@ -52,6 +54,7 @@ struct DeckSettings: Codable, Equatable, Sendable {
         iconSize = c.value(.iconSize, iconSize).clamped(to: Self.iconSizes)
         spacing = c.value(.spacing, spacing).clamped(to: Self.spacings)
         visibility = c.value(.visibility, visibility)
+        hidesAppleDock = c.value(.hidesAppleDock, hidesAppleDock)
         hideShortcut = c.value(.hideShortcut, hideShortcut)
         isStowed = c.value(.isStowed, isStowed)
         theme = c.value(.theme, theme)

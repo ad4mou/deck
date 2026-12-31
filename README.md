@@ -7,14 +7,22 @@ edge of the screen and it's there; move away and it's gone, with no delay.
 
 <p align="center"><img src="design/deck.png" width="720" alt="Deck with a few apps, one open app after the line, and the Trash"></p>
 
-Deck runs next to Apple's Dock and never changes its settings. It has no
-dependencies, never uses the network, and works without any permissions.
+Deck runs next to Apple's Dock, or hides it if you ask. It has no dependencies,
+never uses the network, and works without any permissions.
 
 ## Install
 
-There's no ready-made download yet, so you build it on your Mac. It takes a minute or two once you have Xcode.
+**[Download Deck.dmg](https://github.com/ad4mou/deck/releases/latest/download/Deck.dmg)**, open it, and drag Deck to
+Applications. It's signed and notarized by Apple, and runs on Apple Silicon and Intel with macOS 15 or later.
 
-You need macOS 15 or later and [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later (free, a large download; open it
+Then open Deck and touch the bottom edge of the screen. The first time, Deck offers to hide
+Apple's Dock and to start at login. Both are also in Settings → Behaviour.
+
+**Update**: choose Quit Deck in Settings → Behaviour, then install the new download the same way. Your settings are kept.
+
+### Build it yourself
+
+It takes a minute or two once you have Xcode. You need macOS 15 or later and [Xcode](https://apps.apple.com/app/xcode/id497799835) 26 or later (free, a large download; open it
 once so it finishes setting up). Liquid Glass needs macOS 26; older versions get a blur.
 
 Paste this into the Terminal app:
@@ -30,14 +38,22 @@ If it says something about `xcodebuild` or missing macros, run
 
 If your account isn't an administrator, Deck goes in `~/Applications` instead.
 
-Then touch the bottom edge of the screen. If Apple's Dock hides itself too, both
-appear there. To start Deck with your Mac, turn on Settings → Behaviour → Start at
-login.
+To update, `git pull`, then run the `install` and `open` commands again.
 
-**Update**: `git pull`, then run the `install` and `open` commands again. Your settings are kept.
+### Uninstall
 
-**Uninstall**: choose Quit Deck in Settings → Behaviour, then delete
-`/Applications/Deck.app` and `~/Library/Application Support/Deck`.
+Choose Quit Deck in Settings → Behaviour first, which brings Apple's
+Dock back if Deck hid it. Then delete `/Applications/Deck.app` and
+`~/Library/Application Support/Deck`.
+
+If you deleted Deck without quitting it and Apple's Dock is still missing, this
+brings it back with macOS's standard settings:
+
+```sh
+defaults delete com.apple.dock autohide-delay
+defaults delete com.apple.dock autohide
+killall Dock
+```
 
 ## Use
 
@@ -59,6 +75,22 @@ login.
   when the dock shows, its size, the glass and the colours.
 - **Quit Deck** is at the bottom of Settings → Behaviour, or right-click either end
   of the dock.
+
+## Hiding Apple's Dock
+
+Off unless you turn it on, in the welcome window or Settings → Behaviour → Hide
+Apple's Dock.
+
+- Deck sets the Dock to hide itself and wait 1000 seconds before appearing
+  (`autohide` and `autohide-delay` in `com.apple.dock`), then restarts it. The Dock
+  keeps running, because it's also Mission Control. No other Dock setting changes.
+- Your own values are saved first, in `apple-dock.plist` next to Deck's settings.
+  Turning the switch off or quitting Deck puts them back exactly.
+- After a crash, open Deck again: it can still put them back.
+- If Deck starts at login, the Dock stays hidden through a restart.
+- If you've already hidden the Dock this way yourself, Deck leaves it alone.
+- Restarting the Dock reopens minimised windows, and clears unread badges until
+  each app next updates its own. That's macOS, not Deck.
 
 ## Settings file
 
@@ -108,6 +140,7 @@ To use your own bundle ID, put `BUNDLE_ID=com.yourname.deck` in
 | `App/DockController.swift` | Windows, visibility, mouse |
 | `Dock/RunningApps.swift` | App events and opening apps |
 | `System/Desktops.swift` | Assigning apps to desktops |
+| `System/AppleDock.swift` | Hiding Apple's Dock and putting it back |
 | `System/AppWindows.swift` | Other apps' windows, and badges |
 | `Debug/DebugHarness.swift` | Drives debug builds from `scripts/debug.swift` |
 

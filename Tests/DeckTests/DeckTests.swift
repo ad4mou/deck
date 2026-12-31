@@ -168,3 +168,120 @@ private func decode(_ json: String) throws -> DeckSettings {
         #expect(!WindowCover.isCovered(dock, by: [window(20), window(0, pid: 9), window(0, alpha: 0)], ownPID: 9))
     }
 }
+
+@MainActor
+@Suite struct AppleDockTests {
+    final class FakeDock: DockPreferences {
+        var values: [String: Any]
+        var restarts = 0
+        /// Stops writing after this many changes, like a crash would.
+        var writesLeft = Int.max
+        init(_ values: [String: Any]) { self.values = values }
+        func value(_ key: String) -> Any? { values[key] }
+        func set(_ value: Any?, for key: String) {
+            guard writesLeft > 0 else { return }
+            writesLeft -= 1
+            values[key] = value
+        }
+        func restartDock() { restarts += 1 }
+        func matches(_ other: [String: Any]) -> Bool { (values as NSDictionary).isEqual(to: other) }
+    }
+
+    let url = URL.temporaryDirectory.appending(path: "deck-test-\(UUID().uuidString)/apple-dock.plist")
+    let hidden: [String: Any] = ["autohide": true, "autohide-delay": 1000.0]
+    /// A new one each time, like a new launch.
+    func deck(_ fake: FakeDock) -> AppleDock { AppleDock(preferences: fake, savedURL: url) }
+
+    @Test(arguments: [true, false]) func restoresKeysThatWereSet(autohide: Bool) {
+        let original: [String: Any] = ["autohide": autohide, "autohide-delay": 0.25, "tilesize": 40]
+        let fake = FakeDock(original)
+        #expect(deck(fake).hide())
+        #expect(fake.values["autohide"] as? Bool == true && fake.values["autohide-delay"] as? Double == 1000)
+        #expect(fake.restarts == 1)
+        deck(fake).restore()
+        #expect(fake.matches(original) && fake.restarts == 2)
+        deck(fake).restore()
+        #expect(fake.restarts == 2) // nothing left to do
+    }
+
+    @Test func deletesKeysThatWerentSet() {
+        let fake = FakeDock([:])
+        deck(fake).hide()
+        #expect(fake.matches(hidden))
+        deck(fake).restore()
+        #expect(fake.values.isEmpty && !FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func keepsTheExactNumberType() {
+        let fake = FakeDock(["autohide": NSNumber(value: Int32(0)), "autohide-delay": NSNumber(value: Float(0.3))])
+        deck(fake).hide()
+        deck(fake).restore()
+        #expect(CFNumberGetType(fake.values["autohide-delay"] as! CFNumber) == .float32Type)
+        #expect((fake.values["autohide-delay"] as? NSNumber)?.stringValue == "0.3")
+        #expect(CFGetTypeID(fake.values["autohide"] as CFTypeRef) == CFNumberGetTypeID()) // not a boolean
+    }
+
+    @Test func oneKeySet() {
+        let fake = FakeDock(["autohide": true])
+        deck(fake).hide()
+        deck(fake).restore()
+        #expect(fake.matches(["autohide": true]))
+    }
+
+    @Test func afterACrashItStaysHiddenAndCanStillRestore() {
+        let original: [String: Any] = ["autohide": false, "autohide-delay": 0.5]
+        let fake = FakeDock(original)
+        deck(fake).hide()
+        #expect(!deck(fake).isHiddenByUser)
+        deck(fake).hide() // the next launch, switch on
+        #expect(fake.matches(hidden) && fake.restarts == 1)
+        deck(fake).restore()
+        #expect(fake.matches(original))
+    }
+
+    @Test(arguments: [0, 1]) func crashHalfwayThroughHiding(writes: Int) {
+        let original: [String: Any] = ["autohide-delay": 0.5]
+        let fake = FakeDock(original)
+        fake.writesLeft = writes
+        deck(fake).hide()
+        fake.writesLeft = .max
+        deck(fake).hide()
+        #expect(fake.matches(hidden))
+        deck(fake).restore()
+        #expect(fake.matches(original)) // Deck's own autohide wasn't taken for the user's
+    }
+
+    @Test(arguments: [1000.0, 60.0]) func leavesADockTheUserHid(delay: Double) {
+        let original: [String: Any] = ["autohide": 1, "autohide-delay": delay]
+        let fake = FakeDock(original)
+        #expect(deck(fake).isHiddenByUser)
+        #expect(deck(fake).hide())
+        deck(fake).restore()
+        #expect(fake.matches(original) && fake.restarts == 0)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test func leavesWhatTheUserChangesMeanwhile() {
+        let fake = FakeDock(["autohide": false])
+        deck(fake).hide()
+        fake.values["autohide-delay"] = 60.0 // now hidden their own way
+        deck(fake).hide()
+        deck(fake).restore()
+        #expect(fake.matches(["autohide": true, "autohide-delay": 60.0]) && fake.restarts == 1)
+    }
+
+    @Test func changesNothingIfItCantSave() {
+        let fake = FakeDock([:])
+        let dock = AppleDock(preferences: fake, savedURL: URL(filePath: "/dev/null/no/apple-dock.plist"))
+        #expect(!dock.hide())
+        #expect(fake.values.isEmpty && fake.restarts == 0)
+    }
+
+    @Test func logout() {
+        #expect(AppDelegate.restoresDock(isLoggingOut: false, startsAtLogin: true))
+        #expect(AppDelegate.restoresDock(isLoggingOut: true, startsAtLogin: false))
+        #expect(!AppDelegate.restoresDock(isLoggingOut: true, startsAtLogin: true))
+    }
+
+    @Test func switchIsOffByDefault() { #expect(!DeckSettings().hidesAppleDock) }
+}

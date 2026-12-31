@@ -1,4 +1,3 @@
-import ServiceManagement
 import SwiftUI
 
 struct SettingsView: View {
@@ -224,9 +223,10 @@ private struct BehaviourTab: View {
     @Bindable var model: DockModel
     let state: SettingsWindowState
     let pauseHotKey: (Bool) -> Void
-    @State private var startsAtLogin = SMAppService.mainApp.status == .enabled
+    @State private var startsAtLogin = LoginItem.isOn
     @State private var loginProblem: String?
     @State private var isAllowed = Accessibility.isAllowed
+    @State private var isDockHiddenByUser = AppleDock.standard.isHiddenByUser
 
     var body: some View {
         Form {
@@ -238,6 +238,15 @@ private struct BehaviourTab: View {
                 }
                 .pickerStyle(.radioGroup)
                 .labelsHidden()
+            }
+            Section {
+                Toggle("Hide Apple's Dock", isOn: isDockHiddenByUser ? .constant(true) : $model.settings.hidesAppleDock)
+                    .disabled(isDockHiddenByUser)
+            } footer: {
+                Text(isDockHiddenByUser ? "You've already hidden it yourself, so Deck leaves it alone."
+                     : "Otherwise both appear in the same place. Quitting Deck brings it back. Each change restarts the Dock, which reopens minimised windows and clears badges until apps update them.")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
             }
             Section {
                 LabeledContent("Hide or bring back Deck") {
@@ -270,6 +279,7 @@ private struct BehaviourTab: View {
             .task {
                 while !Task.isCancelled { // only while this tab is open
                     isAllowed = Accessibility.isAllowed
+                    isDockHiddenByUser = AppleDock.standard.isHiddenByUser
                     try? await Task.sleep(for: .seconds(1))
                 }
             }
@@ -283,15 +293,8 @@ private struct BehaviourTab: View {
     }
 
     private func setLogin(_ on: Bool) {
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-            loginProblem = nil
-        } catch {
-            loginProblem = "macOS refused: \(error.localizedDescription)"
-        }
-        let status = SMAppService.mainApp.status
-        startsAtLogin = status == .enabled
-        if on, status == .requiresApproval { loginProblem = "Allow Deck in System Settings → General → Login Items." }
+        loginProblem = LoginItem.set(on)
+        startsAtLogin = LoginItem.isOn
     }
 }
 

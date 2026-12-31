@@ -6,6 +6,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var dock = DockController(model: model)
     private(set) lazy var settingsWindow = SettingsWindowController(model: model, delegate: self)
     private lazy var hotKey = GlobalHotKey { [weak self] in self?.dock.toggleStowed() }
+    let welcome = WelcomeWindowController()
+    private let appleDock = AppleDock.standard
+    private let isFirstLaunch = !FileManager.default.fileExists(atPath: SettingsStore.standard.url.path)
+    var isLoggingOut = false
+    private var logoutObserver: NSObjectProtocol?
     #if DEBUG
     private var harness: DebugHarness?
     #endif
@@ -16,11 +21,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model.onSettingsChange = { [weak self] old in
             guard let self else { return }
             dock.settingsChanged()
+            if old.hidesAppleDock != model.settings.hidesAppleDock { applyDockSwitch() }
             if old.hideShortcut != model.settings.hideShortcut { registerHotKey() }
         }
         model.start()
         dock.start()
         registerHotKey()
+        // Also picks up after a crash: still hidden if the switch is on, put back if not.
+        applyDockSwitch()
+        watchForLogout()
+        if isFirstLaunch {
+            SettingsStore.standard.save(model.settings)
+            welcome.show(asksAboutDock: !appleDock.isHiddenByUser, accent: model.settings.theme.accentColor) { [weak self] in
+                self?.model.settings.hidesAppleDock = true
+            }
+        }
         #if DEBUG
         harness = DebugHarness(delegate: self)
         #endif
@@ -33,7 +48,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return false
     }
 
-    func applicationWillTerminate(_ notification: Notification) { model.saveIfNeeded() }
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Set when macOS quits Deck to log out, restart or shut down.
+        let reason = NSAppleEventManager.shared().currentAppleEvent?.attributeDescriptor(forKeyword: AEKeyword(kAEQuitReason))
+        if reason != nil { isLoggingOut = true }
+        return .terminateNow
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.saveIfNeeded()
+        if Self.restoresDock(isLoggingOut: isLoggingOut, startsAtLogin: LoginItem.isOn) { appleDock.restore() }
+    }
+
+    // MARK: Apple's Dock
+
+    /// If Deck is about to be back after a restart, showing the Dock in between would only flicker.
+    nonisolated static func restoresDock(isLoggingOut: Bool, startsAtLogin: Bool) -> Bool { !(isLoggingOut && startsAtLogin) }
+
+    private func applyDockSwitch() {
+        guard model.settings.hidesAppleDock else { return appleDock.restore() }
+        if !appleDock.hide() { model.settings.hidesAppleDock = false }
+    }
+
+    /// Background apps can be killed at logout without being asked to quit, so
+    /// put the Dock back as soon as macOS says it's logging out.
+    private func watchForLogout() {
+        logoutObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
+        ) { [weak self] _ in MainActor.assumeIsolated { self?.logoutBegan() } }
+    }
+
+    private func logoutBegan() {
+        guard Self.restoresDock(isLoggingOut: true, startsAtLogin: LoginItem.isOn) else { return }
+        appleDock.restore()
+        Task { // still here after a while: the logout was cancelled
+            try? await Task.sleep(for: .seconds(60))
+            applyDockSwitch()
+        }
+    }
 
     // MARK: Shortcut
 
